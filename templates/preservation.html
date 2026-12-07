@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Préservation{% endblock %}
+{% block content %}
+<header class="page-header preservation-header"><div><p class="eyebrow">ÉTAPE 3 · INTÉGRITÉ & CHAÎNE DE GARDE</p><h1>Préservation des preuves</h1><p class="muted mb-0">Calcul du hash et historique enregistrés automatiquement depuis l'image importée.</p></div><div class="history-actions"><a class="btn btn-outline-light" href="{{ url_for('export', kind='integrity') }}"><i class="fa fa-file-csv"></i> Export historique</a><a class="btn btn-forensic" href="{{ url_for('export', kind='sha256') }}"><i class="fa fa-download"></i> SHA256SUMS</a></div></header>
+<section class="preservation-stats">
+  <a class="preservation-stat" href="#evidence-lifecycle"><span class="preservation-stat-icon cyan"><i class="fa fa-box-archive"></i></span><span><small>Pièces liées au cas</small><strong>{{ stats.evidence }}</strong></span></a>
+  <a class="preservation-stat" href="#integrity-history"><span class="preservation-stat-icon"><i class="fa fa-fingerprint"></i></span><span><small>Calculs SHA-256</small><strong>{{ stats.calculations }}</strong></span></a>
+  <a class="preservation-stat" href="#integrity-history"><span class="preservation-stat-icon"><i class="fa fa-shield-halved"></i></span><span><small>Correspondances confirmées</small><strong>{{ stats.verified }}</strong></span></a>
+  <a class="preservation-stat pending" href="#integrity-history"><span class="preservation-stat-icon"><i class="fa fa-hourglass-half"></i></span><span><small>Référence manquante</small><strong>{{ stats.pending }}</strong></span></a>
+</section>
+
+<section class="pres-panel mt-3">
+  <div class="pres-panel-heading"><div><p class="eyebrow">CHAÎNE DE CONTRÔLE</p><h2>Vérification d'intégrité automatisée</h2></div><span class="pres-pill"><i class="fa fa-lock"></i> Source importée en lecture seule</span></div>
+  <div class="integrity-flow">
+    {% set result = checks[0] if checks else none %}
+    {% for title,icon,detail in [
+      ('Image forensic','fa-hard-drive',image.original_filename if image else 'Aucune image importée'),
+      ('Taille et format','fa-file-circle-check',(image.image_format ~ ' · ' ~ (image.file_size|filesizeformat)) if image else 'En attente'),
+      ('SHA-256 calculé','fa-fingerprint',(result.calculated_sha256 if result and result.calculated_sha256 else 'En attente de traitement')),
+      ('Hash de référence','fa-code-compare',(result.reference_sha256 if result and result.reference_sha256 else 'REFERENCE NOT AVAILABLE')),
+      ('Statut','fa-shield-halved',(result.comparison_status if result else 'NOT VERIFIED'))
+    ] %}
+      <article class="integrity-step {{ 'step-ready' if loop.index < 4 and image and image.sha256 else 'step-pending' if loop.index >= 4 and (not result or not result.reference_sha256) else '' }}">
+        <span class="step-index">0{{ loop.index }}</span><i class="fa {{ icon }}"></i><b>{{ title }}</b><small>{{ detail }}</small>
+        <em class="step-state">{{ 'Terminé' if loop.index < 4 and image and image.sha256 else 'En attente' if not result else result.comparison_status if loop.index == 5 else 'Non fourni' }}</em>
+      </article>{% if not loop.last %}<span class="flow-link"><i class="fa fa-chevron-right"></i></span>{% endif %}
+    {% endfor %}
+  </div>
+  <div class="integrity-workspace">
+    <div class="integrity-file-card"><div class="file-card-top"><i class="fa fa-file-shield"></i><div><b>{{ image.original_filename if image else 'Image non importée' }}</b><small>{{ evidence.evidence_id if evidence else 'ID de preuve non attribué' }} · {{ image.image_format if image else '—' }}</small></div></div>
+      <div class="file-fact"><span>Taille du fichier image</span><b>{{ image.file_size|filesizeformat if image else 'Non disponible' }}</b></div>
+      <div class="file-fact"><span>SHA-256 calculé sur le conteneur importé</span></div>
+      <div class="hash-block"><code>{{ image.sha256 if image and image.sha256 else 'Calcul en cours ou fichier non importé' }}</code></div>
+    </div>
+    <div class="reference-warning"><i class="fa fa-triangle-exclamation"></i><span>Un hash de référence n'est pas incorporé à l'image automatiquement. Tant qu'aucun hash externe autorisé n'a été importé, le résultat reste <b>REFERENCE NOT AVAILABLE</b> — jamais MATCH.</span></div>
+  </div>
+</section>
+
+<section class="pres-panel mt-3" id="custody-chain"><div class="pres-panel-heading"><div><p class="eyebrow">INFORMATIONS DOCUMENTÉES UNIQUEMENT</p><h2>Chaîne de garde</h2><p class="muted mb-0">Les événements et intervenants ne sont pas inventés; les emplacements vides signifient que le document n'a pas été fourni.</p></div></div>
+  {% set custody_steps=[('collection','Collecte','fa-hand'),('reception','Réception','fa-inbox'),('transfer','Transfert','fa-right-left'),('preservation','Préservation','fa-shield-halved'),('integrity','Vérification SHA-256','fa-fingerprint'),('storage','Stockage sécurisé','fa-lock')] %}
+  <div class="custody-flow">{% for kind,title,icon in custody_steps %}{% set events=lifecycle_events[kind] %}<button class="custody-node {{ 'has-records' if events else 'no-records' }}" data-custody-type="{{ kind }}" type="button"><span class="custody-node-icon"><i class="fa {{ icon }}"></i></span><span class="custody-node-title">{{ title }}</span><span class="custody-node-evidence">{{ evidence.evidence_id if evidence else 'Evidence non liée' }}</span><span class="custody-node-status">{{ events|length }} donnée(s)</span><span class="custody-node-person">{{ events[0].get('investigator_name') or events[0].get('collected_by') or events[0].get('received_by') if events else 'Non documenté' }}</span></button>{% if not loop.last %}<span class="custody-connector"><i class="fa fa-arrow-right"></i></span>{% endif %}{% endfor %}</div>
+  <div class="custody-detail" id="custodyDetail"><div class="custody-detail-empty"><i class="fa fa-hand-pointer"></i><span>Sélectionnez une étape pour consulter les enregistrements documentés.</span></div></div>
+  {% if legacy_custody %}<div class="legacy-custody"><h3>Anciennes entrées non catégorisées</h3>{% for event in legacy_custody %}<div class="legacy-custody-record"><span>{{ event.evidence_id }}</span><span>{{ event.action }}</span><span>{{ event.event_time }}</span><em>Non catégorisée</em></div>{% endfor %}</div>{% endif %}
+</section>
+
+<section class="pres-panel mt-3" id="evidence-lifecycle"><div class="pres-panel-heading"><div><p class="eyebrow">CYCLE DE VIE</p><h2>Original et résultats</h2></div><span class="pres-pill warning-pill"><i class="fa fa-triangle-exclamation"></i> Original non modifiable</span></div>
+  <div class="evidence-lifecycle"><div class="lifecycle-card original-card"><i class="fa fa-lock"></i><b>Image originale</b><small>{{ image.original_filename if image else 'Pas de fichier lié' }}</small><em>LECTURE SEULE</em></div><span class="life-arrow"><i class="fa fa-arrow-right"></i></span><div class="lifecycle-card"><i class="fa fa-shield-halved"></i><b>Préservation</b><small>Hash et origine conservés</small><em>{{ 'ENREGISTRÉE' if image and image.sha256 else 'EN ATTENTE' }}</em></div><span class="life-arrow"><i class="fa fa-arrow-right"></i></span><div class="lifecycle-card working-card"><i class="fa fa-copy"></i><b>Flux temporaire d'analyse</b><small>{% if image and image.image_format == 'E01' %}{% if processing_completed %}Flux E01 développé en RAW pour l'analyse, puis supprimé{% else %}Pour E01, un flux RAW temporaire est prévu, sans être conservé{% endif %}{% else %}Lecture directe de l'image RAW; aucune copie persistante{% endif %}</small><em>{% if image and image.image_format == 'E01' %}{{ 'TRAITÉ ET SUPPRIMÉ' if processing_completed else 'TEMPORAIRE / NON CONSERVÉ' }}{% else %}LECTURE SEULE{% endif %}</em></div><span class="life-arrow"><i class="fa fa-arrow-right"></i></span><div class="lifecycle-card"><i class="fa fa-magnifying-glass"></i><b>Analyse</b><small>{{ stats.calculations }} vérification(s) locale(s)</small><em>VOIR RÉSULTATS</em></div><span class="life-arrow"><i class="fa fa-arrow-right"></i></span><div class="lifecycle-card"><i class="fa fa-box-archive"></i><b>Résultats archivés</b><small>SQLite, exports et rapports générés</small><em>TRAÇABLES</em></div></div>
+  <div class="original-warning"><i class="fa fa-shield-halved"></i><span>FORENSIX n'effectue pas d'écriture dans l'image. Le fichier téléversé est marqué lecture seule; l'import ne constitue pas une acquisition physique.</span></div>
+</section>
+
+<section class="pres-panel mt-3" id="integrity-history"><div class="pres-panel-heading"><div><p class="eyebrow">HISTORIQUE</p><h2>Vérifications d'intégrité</h2></div><a class="btn btn-outline-light btn-sm" href="{{ url_for('export',kind='integrity') }}"><i class="fa fa-file-csv"></i> CSV</a></div>
+  <div class="history-filters"><label class="history-search"><i class="fa fa-search"></i><input id="integritySearch" type="search" placeholder="Rechercher un fichier, ID ou hash..."></label><select class="form-select" id="integrityStatusFilter"><option value="">Tous les statuts</option><option>MATCH</option><option>MISMATCH</option><option>REFERENCE NOT AVAILABLE</option></select></div>
+  <div class="table-responsive"><table class="table forensic-table integrity-table" id="integrityTable"><thead><tr><th data-sort="filename">Fichier <i class="fa fa-sort"></i></th><th data-sort="evidence">ID de preuve <i class="fa fa-sort"></i></th><th>Hash calculé / rapporté</th><th>Hash de référence</th><th data-sort="status">Statut <i class="fa fa-sort"></i></th><th data-sort="date">Date</th><th>Source / investigateur</th><th></th></tr></thead><tbody>
+    {% for c in checks %}<tr data-status="{{ c.comparison_status }}"><td>{{ c.original_filename }}</td><td>{{ c.evidence_id or '—' }}</td><td><code>{{ c.calculated_sha256 or c.recorded_sha256 or '—' }}</code>{% if c.recorded_sha256 %}<small class="recorded-note">Hash rapporté; non calculé ici</small>{% endif %}</td><td><code>{{ c.reference_sha256 or 'Non disponible' }}</code></td><td><span class="integrity-badge {{ 'badge-match' if c.comparison_status=='MATCH' else 'badge-mismatch' if c.comparison_status=='MISMATCH' else 'badge-pending' }}">{{ c.comparison_status }}</span></td><td>{{ c.verification_date }}</td><td>{{ c.investigator_name or c.reference_source or 'Non renseigné' }}</td><td><button class="btn btn-sm btn-outline-light integrity-view" data-integrity-id="{{ c.id }}" data-bs-toggle="modal" data-bs-target="#integrityDetailModal">Détails</button></td></tr>{% else %}<tr><td colspan="8" class="text-center muted">Aucun hash enregistré.</td></tr>{% endfor %}
+  </tbody></table></div><div class="history-footer"><span id="integrityCount">{{ checks|length }} enregistrement(s)</span><span>SHA256SUMS exclut les hashes rapportés qui n'ont pas été recalculés.</span></div>
+</section>
+<section class="pres-panel mt-3" id="sha256sums"><div class="pres-panel-heading"><div><p class="eyebrow">EXPORT AUTOMATIQUE</p><h2>SHA256SUMS.txt</h2><p class="muted mb-0">Contient les hashes calculés par FORENSIX sur les fichiers conservés.</p></div><a class="btn btn-forensic" href="{{ url_for('export',kind='sha256') }}"><i class="fa fa-download"></i> Générer / télécharger</a></div>
+  <div class="sums-list">{% for c in checks if c.calculated_sha256 and c.stored_filename %}<div><code>{{ c.calculated_sha256 }}</code><span>uploads/{{ c.stored_filename }}</span><small>{{ c.evidence_id or 'ID absent' }}</small></div>{% else %}<div class="sums-empty">Aucun hash local avec un fichier stocké et traçable. Les hash rapportés ne sont jamais présentés comme calculs.</div>{% endfor %}</div>
+</section>
+<div class="modal fade" id="integrityDetailModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content preservation-modal"><div class="modal-header"><h5 class="modal-title">Détails du contrôle</h5><button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><dl class="details-grid integrity-detail-grid" id="integrityDetailContent"></dl></div><div class="modal-footer"><button class="btn btn-outline-light" data-bs-dismiss="modal">Fermer</button></div></div></div></div>
+{% endblock %}
+{% block scripts %}<script>
+window.forensixCustodyEvents={{ lifecycle_events|tojson }};
+window.forensixIntegrityRecords={{ integrity_details|tojson }};
+</script>{% endblock %}

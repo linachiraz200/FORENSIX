@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Vue d’incident{% endblock %}
+{% block content %}
+<header class="page-header incident-page-header">
+  <div class="incident-title-lockup">
+    <span class="incident-title-icon"><i class="fa fa-triangle-exclamation"></i></span>
+    <div><p class="eyebrow">ÉTAPE 1 · CONTEXTE</p><h1>Vue d’incident</h1></div>
+  </div>
+  <span class="integrity-badge {{ 'badge-match' if job and job.status.startswith('completed') else 'badge-pending' }}">
+    <i class="fa fa-circle"></i> {{ job.status|french_status if job else 'Aucun traitement automatique' }}
+  </span>
+</header>
+
+<section class="incident-hero-visual panel">
+  <div class="incident-visual" aria-hidden="true">
+    <span class="incident-orbit orbit-one"><i class="fa fa-hard-drive"></i></span>
+    <span class="incident-orbit orbit-two"><i class="fa fa-fingerprint"></i></span>
+    <span class="incident-orbit orbit-three"><i class="fa fa-magnifying-glass"></i></span>
+    <span class="incident-visual-core"><i class="fa fa-shield-halved"></i></span>
+  </div>
+  <div class="incident-hero-copy">
+    <p class="eyebrow">{{ 'IMAGE À L’ÉTUDE' if image else 'DOSSIER D’INCIDENT' }}</p>
+    <h2>{{ image.original_filename if image else (incidents[0].incident_id if incidents else 'Incident non identifié') }}</h2>
+    <div class="incident-case-chip"><i class="fa fa-fingerprint"></i>
+      {{ image.investigation_id if image else (incidents[0].investigation_id if incidents else 'Dossier non attribué') }}
+    </div>
+  </div>
+  <div class="incident-hero-side">
+    <span class="incident-hero-format">{{ image.image_format if image else 'Aucune image' }}</span>
+    <small>{{ image.file_size|filesizeformat if image else 'Import en attente' }}</small>
+    <div class="incident-hash-state {{ 'hash-ready' if image and image.sha256 else 'hash-waiting' }}">
+      <i class="fa {{ 'fa-check' if image and image.sha256 else 'fa-hourglass-half' }}"></i>
+      {{ 'SHA-256 calculé' if image and image.sha256 else 'SHA-256 en attente' }}
+    </div>
+  </div>
+</section>
+
+<section class="incident-metrics" aria-label="Résumé du dossier">
+  <article class="incident-metric">
+    <span class="incident-metric-icon cyan"><i class="fa fa-file-shield"></i></span>
+    <div><small>Format</small><b>{{ image.image_format if image else '—' }}</b></div>
+  </article>
+  <article class="incident-metric">
+    <span class="incident-metric-icon green"><i class="fa fa-database"></i></span>
+    <div><small>Taille de l’image</small><b>{{ image.file_size|filesizeformat if image else 'Non disponible' }}</b></div>
+  </article>
+  <article class="incident-metric">
+    <span class="incident-metric-icon cyan"><i class="fa fa-clock"></i></span>
+    <div><small>Importée le</small><b>{{ image.uploaded_at if image else 'Non importée' }}</b></div>
+  </article>
+  <article class="incident-metric incident-progress-metric">
+    <span class="incident-metric-icon green"><i class="fa fa-microchip"></i></span>
+    <div class="incident-progress-copy"><small>Progression du traitement</small>
+      <b>{{ job.progress if job else 0 }}%</b>
+      <span class="incident-progress-track"><i style="width:{{ job.progress if job else 0 }}%"></i></span>
+    </div>
+  </article>
+</section>
+
+<div class="incident-content-grid">
+  <section class="panel incident-process-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">PARCOURS</p><h3>État de l’investigation</h3></div>
+      <span class="badge-soft">{{ job.status|french_status if job else 'En attente' }}</span>
+    </div>
+    <div class="incident-process-flow">
+      {% for label, icon, done in [
+        ('Image reçue', 'fa-upload', image is not none),
+        ('SHA-256', 'fa-fingerprint', image and image.sha256),
+        ('Partitions', 'fa-table-cells-large', job and job.progress >= 50),
+        ('Métadonnées', 'fa-magnifying-glass', job and job.status.startswith('completed')),
+        ('Rapport', 'fa-file-pdf', false)
+      ] %}
+      <article class="incident-process-step {{ 'is-done' if done else '' }}">
+        <span class="incident-step-icon"><i class="fa {{ icon }}"></i></span>
+        <b>{{ label }}</b>
+        <small>{{ 'Confirmé' if done else 'En attente' }}</small>
+      </article>
+      {% if not loop.last %}<span class="incident-process-link" aria-hidden="true"><i class="fa fa-chevron-right"></i></span>{% endif %}
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel incident-context-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">SOURCES</p><h3>Contexte documenté</h3></div>
+      <i class="fa fa-circle-info incident-context-mark"></i>
+    </div>
+    <div class="incident-source-row">
+      <span class="incident-source-icon source-image"><i class="fa fa-hard-drive"></i></span>
+      <div><b>Image disque</b><small>{{ image.original_filename if image else 'Aucune image importée' }}</small></div>
+      <span class="incident-source-state">{{ 'Liée' if image else 'Absente' }}</span>
+    </div>
+    {% if incidents %}
+      {% for incident in incidents %}
+      {% set incident_categories = {'Unusual system activity': 'Activité système inhabituelle'} %}
+      <article class="incident-document-card">
+        <div class="incident-document-heading">
+          <span class="incident-source-icon source-document"><i class="fa fa-file-lines"></i></span>
+          <div><b>{{ incident.title or incident.incident_id }}</b>
+            <small>{{ incident_categories.get(incident.category, incident.category) if incident.category else 'Catégorie non renseignée' }}</small></div>
+        </div>
+        <div class="incident-document-facts">
+          {% if incident.reported_at %}<span><i class="fa fa-bullhorn"></i>{{ incident.reported_at }}</span>{% endif %}
+          {% if incident.discovered_at %}<span><i class="fa fa-clock"></i>{{ incident.discovered_at }}</span>{% endif %}
+          {% if incident.affected_computer %}<span><i class="fa fa-desktop"></i>{{ incident.affected_computer }}</span>{% endif %}
+          {% if incident.priority %}<span><i class="fa fa-flag"></i>{{ incident.priority }}</span>{% endif %}
+        </div>
+        {% if incident.description or incident.notes %}
+        <details class="incident-document-details">
+          <summary><i class="fa fa-chevron-down"></i> Détails de la source</summary>
+          {% if incident.description %}<p>{{ incident.description }}</p>{% endif %}
+          {% if incident.notes %}<small>{{ incident.notes }}</small>{% endif %}
+        </details>
+        {% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+      <div class="incident-context-empty">
+        <i class="fa fa-file-circle-question"></i>
+        <span>Aucun document de contexte associé</span>
+      </div>
+    {% endif %}
+    <div class="incident-source-note">
+      <i class="fa fa-circle-info"></i>
+      <span>Le contexte documentaire est distinct des données extraites de l’image.</span>
+    </div>
+  </section>
+</div>
+{% endblock %}

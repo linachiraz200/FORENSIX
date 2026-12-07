@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Interprétation{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div><p class="eyebrow">ÉTAPE 6 · CORRÉLATION TEMPORELLE EXPLICABLE</p><h1>Chronologie forensic</h1>
+    <p class="muted mb-0">Les dates proviennent des enregistrements actifs; l'ordre temporel ne prouve ni action ni causalité.</p></div>
+  <div class="header-actions">
+    <a class="btn btn-outline-light" href="{{ url_for('import_center') }}"><i class="fa fa-file-import"></i> Importer CSV Autopsy</a>
+    <a class="btn btn-outline-light" href="{{ url_for('export',kind='timeline') }}"><i class="fa fa-file-csv"></i> Exporter la chronologie</a>
+  </div>
+</header>
+{% if image_sources %}
+<div class="timeline-image-sources"><small>Images de l'investigation sélectionnée</small>
+  {% for image in image_sources %}<span><i class="fa fa-hard-drive"></i><b>{{ image.original_filename }}</b><em>{{ image.image_format }} · {{ image.file_size|filesizeformat }}</em></span>{% endfor %}
+</div>
+{% endif %}
+
+<section class="panel timeline-panel">
+  <div class="panel-title"><div><p class="eyebrow">ÉVÉNEMENTS ORDONNÉS PAR HORODATAGE</p><h3>Chronologie interactive</h3>
+    <small class="muted">{{ timeline_total }} événement(s) enregistré(s) · {{ timeline_data.events|length }} horodatage(s) normalisé(s) et affiché(s)</small>
+  </div><span class="badge-soft" id="timelineVisibleCount"></span></div>
+  {% if timeline_data.events %}
+  <div class="timeline-controls">
+    <label>Catégorie<select id="timelineCategory" class="form-select"><option value="">Toutes</option></select></label>
+    <label>Du<input id="timelineFrom" class="form-control" type="date"></label>
+    <label>Au<input id="timelineTo" class="form-control" type="date"></label>
+    <button id="timelineReset" type="button" class="btn btn-outline-light"><i class="fa fa-rotate-left"></i> Réinitialiser</button>
+    <div class="timeline-zoom-controls" role="group" aria-label="Contrôles de zoom de la chronologie">
+      <span>Zoom</span>
+      <button id="timelineZoomOut" type="button" class="btn btn-outline-light" aria-label="Dézoomer" title="Dézoomer"><i class="fa fa-minus"></i></button>
+      <button id="timelineZoomIn" type="button" class="btn btn-outline-light" aria-label="Zoomer" title="Zoomer"><i class="fa fa-plus"></i></button>
+      <button id="timelineZoomReset" type="button" class="btn btn-outline-light" aria-label="Réinitialiser le zoom" title="Réinitialiser le zoom"><i class="fa fa-arrows-left-right-to-line"></i></button>
+    </div>
+  </div>
+  <div class="timeline-legend"><span><i class="legend-created"></i> Création</span><span><i class="legend-modified"></i> Modification</span><span><i class="legend-accessed"></i> Accès (fiabilité limitée)</span><span><i class="legend-autopsy"></i> Autopsy CSV</span><span><i class="legend-network"></i> Journal réseau importé</span></div>
+  <small class="timeline-guidance"><i class="fa fa-circle-info"></i> Les points sont placés selon leur date réelle. Les lignes guident la lecture chronologique et ne représentent pas un lien causal. Zoom : boutons ou Ctrl + molette.</small>
+  <div class="timeline-chart-scroll"><div class="timeline-chart-canvas"><canvas id="timelineChart"></canvas></div></div>
+  <aside class="timeline-detail-panel" id="timelineEventDetail" aria-live="polite"><span class="muted">Sélectionnez un point ou un événement pour voir sa source et ses limites.</span></aside>
+  <div class="timeline-list-heading"><div><i class="fa fa-list-ol"></i><b>Événements dans l'ordre chronologique</b></div><small id="timelineListLimit"></small></div>
+  <div class="forensic-timeline-list" id="timelineEventList" aria-live="polite"></div>
+  <div class="timeline-list-empty" id="timelineListEmpty" hidden>Aucun événement ne correspond à ces filtres.</div>
+  {% if timeline_total > 5000 %}<p class="text-warning mt-2">Le graphique charge les 5 000 premiers événements chronologiques; l'export CSV contient les {{ timeline_total }} lignes.</p>{% endif %}
+  {% if timeline_data.unplaced_network_events %}<p class="muted mt-2">{{ timeline_data.unplaced_network_events }} événement(s) réseau gardé(s) dans le tableau mais non placés sur l'axe car leur timestamp n'inclut pas de fuseau horaire exploitable.</p>{% endif %}
+  {% if network_total > 5000 %}<p class="text-warning mt-2">Corrélation limitée aux 5 000 premiers événements réseau chronologiques sur {{ network_total }}.</p>{% endif %}
+  <small class="muted">La liste affiche les 100 premiers événements correspondant aux filtres; le graphique et l'export couvrent les données chargées.</small>
+  {% elif timeline_total %}
+  <div class="empty-analysis"><i class="fa fa-triangle-exclamation"></i><p>{{ timeline_total }} ligne(s) existent, mais aucun timestamp n'a pu être normalisé en date avec fuseau. Les données sources restent exportables.</p></div>
+  {% else %}
+  <div class="empty-analysis"><i class="fa fa-timeline"></i><p>Aucun horodatage exploitable n'est disponible pour la chronologie active. Aucun événement n'est simulé.</p></div>
+  {% endif %}
+  {% if timeline_data.unplaced_timeline_events %}
+  <section class="unplaced-timeline-panel">
+    <div class="unplaced-timeline-heading"><i class="fa fa-clock-rotate-left"></i><div><b>Horodatages conservés, non placés sur l'axe</b><small>Valeurs source sans fuseau explicite ou non reconnues; elles ne sont pas converties ni corrélées.</small></div><span>{{ timeline_data.unplaced_timeline_events|length }}</span></div>
+    {% if timeline_data.unplaced_timeline_events|length > 100 %}<small class="muted d-block mb-2">Les 100 premières lignes sont affichées ici; l'export CSV conserve tous les événements.</small>{% endif %}
+    <div class="unplaced-timeline-groups">
+      {% for date, grouped_events in timeline_data.unplaced_timeline_events|groupby('date_group') %}
+      <section class="unplaced-timeline-group"><h4><i class="fa fa-calendar-day"></i>{{ date }}</h4>
+        {% for event in grouped_events[:100] %}
+        <button type="button" class="forensic-unplaced-event" data-event-id="{{ event.id }}">
+          <span class="unplaced-event-icon"><i class="fa {{ 'fa-file-csv' if event.source_type == 'autopsy' else 'fa-clock' }}"></i></span>
+          <span class="unplaced-event-time">{{ event.timestamp_raw }}</span>
+          <span class="unplaced-event-copy"><b>{{ event.title }}</b><small>{{ event.category }} · {{ event.source_file or event.source }}</small></span>
+        </button>
+        {% endfor %}
+      </section>
+      {% endfor %}
+    </div>
+    <aside class="timeline-detail-panel" id="timelineUnplacedDetail" aria-live="polite"><span class="muted">Sélectionnez une ligne pour consulter le détail et sa source.</span></aside>
+  </section>
+  {% endif %}
+</section>
+
+<section class="panel mt-3">
+  <div class="panel-title"><div><h3>Corrélations temporelles possibles</h3><small class="muted">Fenêtre automatique : ±{{ timeline_data.correlation_window_seconds }} secondes; proximité temporelle uniquement.</small></div>
+    <span class="badge-soft">{{ timeline_data.correlations|length }} paire(s)</span></div>
+  {% if timeline_data.correlations %}
+  <div class="correlation-graph">
+    {% for pair in timeline_data.correlations[:100] %}
+    <article class="correlation-pair">
+      <div class="correlation-node filesystem-node"><small>{{ pair.filesystem_timestamp }}</small><b>{{ pair.filesystem_title }}</b><em>{{ pair.filesystem_category }}</em></div>
+      <div class="correlation-link"><i class="fa fa-arrow-right"></i><small>{{ pair.difference_seconds }} s</small></div>
+      <div class="correlation-node network-node"><small>{{ pair.network_timestamp }}</small><b>{{ pair.network_title }}</b><em>{{ pair.network_source }}</em></div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if timeline_data.correlations_truncated %}<p class="text-warning">Affichage plafonné à {{ timeline_data.correlations|length }} paires pour garder l'interface réactive.</p>{% endif %}
+  <p class="muted mb-0">Ces paires associent des horodatages normalisés provenant de sources distinctes. Elles ne démontrent ni communication liée au fichier ni causalité.</p>
+  {% else %}<p class="muted mb-0">Aucune paire ne tombe dans cette fenêtre, ou les logs réseau fournis ne contiennent pas de timestamps compatibles.</p>{% endif %}
+</section>
+
+<section class="panel mt-3"><div class="panel-title"><h3>Hypothèses générées depuis les artefacts extraits</h3><span class="badge-soft">{{ hypotheses|length }} piste(s)</span></div>
+  {% if hypotheses %}
+  <div class="dynamic-hypothesis-grid">{% for hypothesis in hypotheses %}
+    <details class="dynamic-hypothesis">
+      <summary><span class="hypothesis-confidence">{{ hypothesis.confidence }}</span><b>{{ hypothesis.title }}</b><i class="fa fa-chevron-down"></i></summary>
+      <p>{{ hypothesis.description }}</p>
+      <div class="hypothesis-evidence-columns">
+        <div><h4>Éléments d'appui</h4>{% if hypothesis.supporting_evidence %}<ul>{% for item in hypothesis.supporting_evidence %}
+          <li>{% if item.record_id %}<a href="{{ url_for('artefact_detail',artefact_id=item.record_id) }}">{{ item.artifact_id or item.name }}</a>{% else %}{{ item.name or item.event_id }}{% endif %}
+            {% if item.path %}<small>{{ item.path }}</small>{% endif %}{% if item.timestamp %}<small>{{ item.timestamp }}</small>{% endif %}
+          </li>{% endfor %}</ul>{% else %}<p class="muted">Aucun élément positif extrait.</p>{% endif %}</div>
+        <div><h4>Éléments contradictoires</h4>{% if hypothesis.contradictory_evidence %}<ul>{% for item in hypothesis.contradictory_evidence %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p class="muted">Aucun élément contradictoire identifié dans les parseurs exécutés; son absence ne réfute pas la piste.</p>{% endif %}</div>
+      </div>
+      <p class="hypothesis-justification"><b>Pourquoi ce niveau :</b> {{ hypothesis.confidence_justification }}</p>
+      <div class="hypothesis-evidence-columns">
+        <div><h4>Informations manquantes</h4><ul>{% for item in hypothesis.missing_information %}<li>{{ item }}</li>{% endfor %}</ul></div>
+        <div><h4>Explications alternatives</h4><ul>{% for item in hypothesis.alternative_explanations %}<li>{{ item }}</li>{% endfor %}</ul></div>
+      </div>
+    </details>
+  {% endfor %}</div>
+  {% else %}<div class="no-inference"><i class="fa fa-scale-balanced"></i><b>Aucune hypothèse générée</b><p>Aucun groupe d'artefacts décodés ne permet de formuler une piste sans spéculation. L'absence de parser n'est pas considérée comme preuve à charge ou à décharge.</p></div>{% endif %}
+</section>
+
+{% if documented_hypotheses %}
+<section class="panel mt-3 reference-notes"><div class="panel-title"><h3>Notes conservées du rapport de référence</h3><span class="badge-soft">Source externe · non extrait de l'image</span></div>
+  {% for item in documented_hypotheses %}<article><b>{{ item.title }}</b><p>{{ item.description }}</p><small>{{ item.supporting_evidence }} · Confiance: {{ item.confidence }}</small></article>{% endfor %}
+</section>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+window.forensixTimelineEvents = {{ timeline_data.events|tojson }};
+window.forensixUnplacedTimelineEvents = {{ timeline_data.unplaced_timeline_events|tojson }};
+</script>
+{% endblock %}

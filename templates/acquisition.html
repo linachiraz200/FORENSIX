@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Acquisition{% endblock %}
+{% block content %}
+{% set result = result if result else {} %}
+{% set fs_result = result.get('filesystem_analysis', {}) %}
+{% set acquisition_record = acquisitions[0] if acquisitions else none %}
+{% set partitions_available = result.get('partitions') is not none %}
+{% set pipeline_complete = job and job.status.startswith('completed') %}
+{% set pipeline_running = job and job.status == 'running' %}
+{% set pipeline_failed = job and job.status == 'failed' %}
+{% set filesystem_summary = filesystems|join(', ') if filesystems else 'Aucun système reconnu' %}
+
+<header class="page-header acquisition-page-header">
+  <div class="acquisition-title">
+    <span class="acquisition-title-icon"><i class="fa fa-hard-drive"></i></span>
+    <div><p class="eyebrow">ÉTAPE 4 · IMPORT D'UNE IMAGE EXISTANTE</p><h1>Acquisition & traitement</h1>
+      <p class="muted mb-0">Traitement en lecture seule — l'import ne constitue pas une acquisition physique.</p></div>
+  </div>
+  {% if image %}
+    <span class="integrity-badge {{ 'badge-mismatch' if pipeline_failed else 'badge-pending' if job and job.status=='completed_with_warnings' else 'badge-match' if pipeline_complete else 'badge-pending' }}">
+      <i class="fa fa-circle"></i>{{ job.status|french_status if job else 'En attente' }}
+    </span>
+  {% endif %}
+</header>
+
+{% if image %}
+<section class="acquisition-hero panel">
+  <div class="acquisition-source-icon"><i class="fa fa-compact-disc"></i><span><i class="fa fa-lock"></i></span></div>
+  <div class="acquisition-source-copy">
+    <p class="eyebrow">IMAGE SOURCE</p>
+    <h2>{{ image.original_filename }}</h2>
+    <div class="acquisition-source-tags">
+      <span><i class="fa fa-file-circle-check"></i>{{ image.image_format }}</span>
+      <span><i class="fa fa-weight-hanging"></i>{{ image.file_size|filesizeformat }}</span>
+      <span><i class="fa fa-shield-halved"></i>Lecture seule</span>
+    </div>
+  </div>
+  <div class="acquisition-progress-card">
+    <div class="acquisition-progress-heading"><span>Progression du traitement</span><b>{{ job.progress if job else 0 }}%</b></div>
+    <span class="acquisition-progress-track"><i style="width:{{ job.progress if job else 0 }}%"></i></span>
+    <small>{{ job.message if job and job.message else 'En attente du traitement' }}</small>
+  </div>
+</section>
+
+<section class="acquisition-summary-grid" aria-label="Résumé du traitement">
+  <article class="acquisition-summary-card">
+    <span class="acquisition-summary-icon cyan"><i class="fa fa-fingerprint"></i></span>
+    <div><small>Empreinte SHA-256</small><b>{{ 'Calculée' if image.sha256 else 'En attente' }}</b></div>
+  </article>
+  <article class="acquisition-summary-card">
+    <span class="acquisition-summary-icon green"><i class="fa fa-stopwatch"></i></span>
+    <div><small>Durée mesurée</small><b>{{ '%.2f s'|format(duration_seconds) if duration_seconds is not none else 'Non disponible' }}</b></div>
+  </article>
+  <article class="acquisition-summary-card">
+    <span class="acquisition-summary-icon cyan"><i class="fa fa-table-cells-large"></i></span>
+    <div><small>Partitions détectées</small><b>{{ partitions|length if partitions_available else 'En attente' }}</b></div>
+  </article>
+  <article class="acquisition-summary-card">
+    <span class="acquisition-summary-icon green"><i class="fa fa-database"></i></span>
+    <div><small>Systèmes reconnus</small><b>{{ filesystem_summary }}</b></div>
+  </article>
+</section>
+
+<section class="panel acquisition-workflow-panel">
+  <div class="panel-title">
+    <div><p class="eyebrow">ÉTAPES DU PIPELINE</p><h3>Processus de traitement</h3></div>
+    <span class="badge-soft"><i class="fa fa-list-check me-1"></i>Données du cas actif</span>
+  </div>
+  {% set stages=[
+    ('Image importée','fa-hard-drive',image.original_filename,'complete'),
+    ('Format détecté','fa-file-circle-check',result.get('image_format', 'Détection en attente'),'complete' if result.get('image_format') else 'running' if pipeline_running else 'failed' if pipeline_failed else 'waiting'),
+    ('SHA-256 calculé','fa-fingerprint','Empreinte disponible' if image.sha256 else 'Calcul en attente','complete' if image.sha256 else 'running' if pipeline_running else 'failed' if pipeline_failed else 'waiting'),
+    ('Partitions analysées',( 'fa-table-cells-large'),(partitions|length|string ~ ' détectée(s)' if partitions_available else 'Résultat en attente'),'complete' if partitions_available and partitions else 'warning' if partitions_available else 'running' if pipeline_running else 'failed' if pipeline_failed else 'waiting'),
+    ('Systèmes identifiés','fa-database',filesystem_summary,'complete' if filesystems else 'warning' if partitions_available else 'waiting'),
+    ('Mode de lecture','fa-lock',result.get('processing_backend', 'Information après traitement'),'complete' if result.get('processing_backend') else 'running' if pipeline_running else 'failed' if pipeline_failed else 'waiting')
+  ] %}
+  <div class="acquisition-workflow">
+    {% for title,icon,detail,state in stages %}
+      <article class="acquisition-node state-{{ state }}" style="--step-delay:{{ loop.index0 * 80 }}ms">
+        <span class="acquisition-node-index">0{{ loop.index }}</span>
+        <span class="acquisition-node-icon"><i class="fa {{ icon }}"></i></span>
+        <b>{{ title }}</b><small>{{ detail }}</small>
+        <em>{% if state=='complete' %}Terminé{% elif state=='running' %}En cours{% elif state=='warning' %}Non identifié{% elif state=='failed' %}Échec{% else %}En attente{% endif %}</em>
+      </article>
+      {% if not loop.last %}<span class="acquisition-arrow"><i class="fa fa-chevron-right"></i></span>{% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+<div class="acquisition-detail-grid">
+  <section class="panel acquisition-hash-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">INTÉGRITÉ DE L'IMAGE</p><h3>Empreinte SHA-256</h3></div>
+      <span class="acquisition-hash-state {{ 'is-calculated' if image.sha256 else 'is-pending' }}">
+        <i class="fa {{ 'fa-check' if image.sha256 else 'fa-hourglass-half' }}"></i>{{ 'Calculée' if image.sha256 else 'En attente' }}
+      </span>
+    </div>
+    <div class="acquisition-hash-source"><i class="fa fa-file-shield"></i><span>{{ image.original_filename }}</span></div>
+    <div class="acquisition-hash-value">
+      {% if image.sha256 %}<code>{{ image.sha256 }}</code>{% else %}<span>Le hash sera affiché après son calcul par le pipeline.</span>{% endif %}
+    </div>
+    <div class="acquisition-hash-note"><i class="fa fa-circle-info"></i>
+      Cette empreinte correspond à l'image importée. La comparaison à une empreinte de référence est présentée dans la section Préservation.
+    </div>
+    {% if acquisition_record %}
+    <div class="acquisition-record-hash">
+      <small><i class="fa fa-database"></i> Empreinte inscrite au journal du traitement</small>
+      <code>{{ acquisition_record.sha256 or 'Non renseignée' }}</code>
+      <span>{{ acquisition_record.acquisition_date or acquisition_record.created_at }}</span>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="panel acquisition-method-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">MÉTHODE</p><h3>Lecture et conservation</h3></div>
+      <i class="fa fa-shield-halved acquisition-panel-icon"></i>
+    </div>
+    <div class="acquisition-method-flow">
+      <div><span class="method-icon"><i class="fa fa-lock"></i></span><b>Image originale</b><small>Lecture seule</small></div>
+      <span><i class="fa fa-arrow-right"></i></span>
+      <div><span class="method-icon"><i class="fa fa-microchip"></i></span><b>Analyse</b><small>{{ result.get('image_format', image.image_format) }}</small></div>
+      <span><i class="fa fa-arrow-right"></i></span>
+      <div><span class="method-icon"><i class="fa fa-box-archive"></i></span><b>Résultats</b><small>Enregistrés dans le dossier</small></div>
+    </div>
+    <div class="acquisition-method-note">
+      {% if result.get('processing_backend') %}
+        <b>Moteur utilisé</b><span>{{ result.processing_backend }}</span>
+      {% else %}
+        <b>Moteur utilisé</b><span>Disponible après le démarrage du pipeline.</span>
+      {% endif %}
+    </div>
+    {% if acquisition_record %}
+    <div class="acquisition-record-facts">
+      <div><small>Outil</small><b>{{ acquisition_record.tool or 'Non renseigné' }}</b></div>
+      <div><small>Méthode enregistrée</small><b>{{ acquisition_record.method or 'Non renseignée' }}</b></div>
+      <div><small>Statut enregistré</small><b>{{ acquisition_record.status or 'Non renseigné' }}</b></div>
+    </div>
+    {% endif %}
+    <div class="acquisition-readonly-note"><i class="fa fa-shield-halved"></i>
+      {% if image.image_format == 'E01' %}
+        Pour l'analyse, le flux E01 est développé vers un fichier RAW temporaire, puis supprimé. Ce flux n'est pas une copie de travail persistante.
+      {% else %}
+        L'image RAW est lue directement; aucune copie de travail persistante n'est créée.
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+{% if result.get('partitions') %}
+<section class="panel acquisition-partitions-panel">
+  <div class="panel-title"><div><p class="eyebrow">STRUCTURE DU SUPPORT</p><h3>Partitions détectées</h3></div><span class="badge-soft">{{ partitions|length }} partition(s)</span></div>
+  <div class="table-responsive"><table class="table forensic-table">
+    <thead><tr><th>#</th><th>Table</th><th>Partition</th><th>Système détecté</th><th>Offset (octets)</th><th>Taille</th></tr></thead>
+    <tbody>{% for partition in partitions %}<tr>
+      <td>{{ partition.index }}</td><td>{{ partition.table }}</td><td>{{ partition.name }}</td>
+      <td>{{ partition.filesystem }}</td><td>{{ partition.start_offset }}</td><td>{{ partition.size_bytes|filesizeformat }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="acquisition-diagnostics-grid">
+  <div class="panel acquisition-diagnostics-panel">
+    <div class="panel-title"><div><p class="eyebrow">JOURNAL DU PIPELINE</p><h3>Diagnostics et avertissements</h3></div><i class="fa fa-clipboard-list acquisition-panel-icon"></i></div>
+    {% if job and job.error %}<div class="alert alert-danger"><i class="fa fa-circle-exclamation me-2"></i>{{ job.error }}</div>{% endif %}
+    {% if warnings %}
+      {% for warning in warnings %}<div class="acquisition-warning"><i class="fa fa-triangle-exclamation"></i><span>{{ warning }}</span></div>{% endfor %}
+    {% elif pipeline_complete %}
+      <div class="acquisition-warning success-warning"><i class="fa fa-circle-check"></i><span>Pipeline terminé sans avertissement enregistré.</span></div>
+    {% else %}
+      <div class="acquisition-empty-diagnostic"><i class="fa fa-hourglass-half"></i><span>Aucun résultat de traitement n'est encore disponible.</span></div>
+    {% endif %}
+    {% if fs_result.get('message') %}<p class="muted mt-2 mb-0">{{ fs_result.message }}</p>{% endif %}
+  </div>
+</section>
+{% else %}
+<section class="panel acquisition-empty-panel">
+  <div class="acquisition-empty-illustration"><i class="fa fa-hard-drive"></i></div>
+  <h2>Aucune image associée à ce cas</h2>
+  <p>Importez une image E01 ou RAW pour afficher son traitement et ses empreintes.</p>
+  <a class="btn btn-forensic" href="{{ url_for('new_investigation') }}">Importer une image</a>
+</section>
+{% endif %}
+{% endblock %}

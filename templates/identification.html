@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Identification{% endblock %}
+{% block content %}
+{% set result = disk if disk else {} %}
+{% set partitions = result.get('partitions', []) %}
+{% set image_format = result.get('image_format') or (image_source.image_format if image_source else 'Non détecté') %}
+{% set image_size = result.get('file_size') or (image_source.file_size if image_source else 0) or (system.total_image_size if system else 0) %}
+{% set chart_data = [
+  {'label': 'Fichiers', 'value': stats.files, 'icon': 'fa-file-lines', 'tone': 'cyan'},
+  {'label': 'Partitions', 'value': stats.partitions, 'icon': 'fa-table-cells-large', 'tone': 'green'},
+  {'label': 'Systèmes de fichiers', 'value': stats.filesystems, 'icon': 'fa-database', 'tone': 'cyan'},
+  {'label': 'Métadonnées temporelles', 'value': stats.metadata, 'icon': 'fa-clock', 'tone': 'green'}
+] %}
+{% set chart_max = chart_data|map(attribute='value')|max %}
+
+<header class="page-header identification-page-header">
+  <div class="identification-title">
+    <span class="identification-title-icon"><i class="fa fa-magnifying-glass-chart"></i></span>
+    <div><p class="eyebrow">ÉTAPE 2 · DÉTECTION AUTOMATIQUE</p><h1>Identification du système</h1></div>
+  </div>
+  <span class="integrity-badge {{ 'badge-match' if job and job.status.startswith('completed') else 'badge-pending' }}">
+    <i class="fa fa-circle"></i> {{ job.status|french_status if job else 'En attente' }}
+  </span>
+</header>
+
+<section class="identification-hero panel">
+  <div class="identification-illustration" aria-hidden="true">
+    <span class="identification-orbit orbit-disk"><i class="fa fa-hard-drive"></i></span>
+    <span class="identification-orbit orbit-table"><i class="fa fa-table-cells-large"></i></span>
+    <span class="identification-orbit orbit-file"><i class="fa fa-file-lines"></i></span>
+    <span class="identification-core"><i class="fa fa-magnifying-glass"></i></span>
+  </div>
+  <div class="identification-hero-copy">
+    <p class="eyebrow">SUPPORT ANALYSÉ</p>
+    <h2>{{ image_source.original_filename if image_source else (evidence[0].evidence_name if evidence else 'Aucune image associée') }}</h2>
+    <div class="identification-hero-tags">
+      <span><i class="fa fa-compact-disc"></i>{{ image_format }}</span>
+      <span><i class="fa fa-weight-hanging"></i>{{ image_size|filesizeformat if image_size else 'Taille indisponible' }}</span>
+      <span><i class="fa fa-fingerprint"></i>{{ 'SHA-256 calculé' if result.get('sha256') or (image_source and image_source.sha256) or (evidence and evidence[0].sha256) else 'SHA-256 en attente' }}</span>
+    </div>
+  </div>
+  <div class="identification-hero-state">
+    <span class="identification-state-icon {{ 'is-ready' if job and job.status.startswith('completed') else 'is-waiting' }}">
+      <i class="fa {{ 'fa-check' if job and job.status.startswith('completed') else 'fa-hourglass-half' }}"></i>
+    </span>
+    <small>État du traitement</small>
+    <b>{{ job.status|french_status if job else 'Pas de tâche' }}</b>
+    <span>{{ job.progress if job else 0 }} %</span>
+  </div>
+</section>
+
+<section class="identification-stat-grid" aria-label="Résumé des éléments détectés">
+  {% for item in chart_data %}
+  <article class="identification-stat-card">
+    <span class="identification-stat-icon {{ item.tone }}"><i class="fa {{ item.icon }}"></i></span>
+    <div><small>{{ item.label }}</small><b>{{ item.value }}</b></div>
+  </article>
+  {% endfor %}
+</section>
+
+<div class="identification-dashboard-grid">
+  <section class="panel identification-chart-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">RÉSULTATS DU PIPELINE</p><h3>Éléments détectés</h3></div>
+      <span class="badge-soft"><i class="fa fa-chart-bar me-1"></i>Vue active</span>
+    </div>
+    <div class="identification-bar-chart">
+      {% for item in chart_data %}
+      <div class="identification-bar-row">
+        <div class="identification-bar-label">
+          <span class="identification-bar-icon {{ item.tone }}"><i class="fa {{ item.icon }}"></i></span>
+          <b>{{ item.label }}</b><strong>{{ item.value }}</strong>
+        </div>
+        <span class="identification-bar-track"><i class="{{ item.tone }}" style="width:{{ ((item.value / chart_max) * 100)|round(1) if chart_max else 0 }}%"></i></span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="identification-chart-footnote"><i class="fa fa-circle-info"></i>
+      Les compteurs proviennent des enregistrements de l’image sélectionnée. Les métadonnées comptées ici sont les horodatages extraits.
+    </div>
+  </section>
+
+  <section class="panel identification-system-panel">
+    <div class="panel-title">
+      <div><p class="eyebrow">INFORMATIONS DÉCODÉES</p><h3>Système et volumes</h3></div>
+      <i class="fa fa-desktop identification-panel-icon"></i>
+    </div>
+    <div class="identification-fact-list">
+      <div class="identification-fact"><span><i class="fa fa-computer"></i> Nom d’hôte</span>
+        <b>{{ system.computer_name if system and system.computer_name else 'Non extrait' }}</b></div>
+      <div class="identification-fact"><span><i class="fa fa-laptop"></i> Système</span>
+        <b>{{ system.operating_system if system and system.operating_system else 'Non identifié' }}{% if system and system.windows_version %} · {{ system.windows_version }}{% endif %}</b></div>
+      <div class="identification-fact"><span><i class="fa fa-globe"></i> Fuseau horaire</span>
+        <b>{{ system.timezone if system and system.timezone else 'Non extrait' }}</b></div>
+      <div class="identification-fact"><span><i class="fa fa-file-circle-check"></i> Source</span>
+        <b>{{ system.source_page if system and system.source_page else 'Image importée' }}</b></div>
+    </div>
+    <div class="identification-filesystem-list">
+      <small>Systèmes de fichiers reconnus</small>
+      {% if stats.filesystem_types %}
+        <div>{% for filesystem in stats.filesystem_types %}<span><i class="fa fa-database"></i>{{ filesystem }}</span>{% endfor %}</div>
+      {% else %}
+        <p>Aucun système de fichiers reconnu dans les partitions détectées.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="panel mt-3 identification-partitions-panel">
+  <div class="panel-title">
+    <div><p class="eyebrow">STRUCTURE DU SUPPORT</p><h3>Partitions détectées</h3></div>
+    <span class="badge-soft">{{ partitions|length }} partition(s)</span>
+  </div>
+  {% if partitions %}
+    {% set partition_total = partitions|map(attribute='size_bytes')|sum %}
+    <div class="identification-partition-map">
+      {% for p in partitions %}
+      <article class="identification-partition-card">
+        <div class="identification-partition-heading">
+          <span><i class="fa fa-database"></i></span>
+          <div><b>{{ p.name }}</b><small>{{ p.table }} · {{ p.filesystem }}</small></div>
+          <strong>{{ p.size_bytes|filesizeformat }}</strong>
+        </div>
+        <div class="identification-partition-track">
+          <i style="width:{{ ((p.size_bytes / partition_total) * 100)|round(1) if partition_total else 0 }}%"></i>
+        </div>
+        <small class="identification-partition-offset">Décalage : {{ p.start_offset|filesizeformat }}</small>
+      </article>
+      {% endfor %}
+    </div>
+    <div class="table-responsive mt-3">
+      <table class="table forensic-table">
+        <thead><tr><th>Partition</th><th>Table</th><th>Système de fichiers</th><th>Décalage (octets)</th><th>Taille (octets)</th><th>Détails détectés</th></tr></thead>
+        <tbody>{% for p in partitions %}<tr>
+          <td>{{ p.name }}</td><td>{{ p.table }}</td><td>{{ p.filesystem }}</td>
+          <td>{{ p.start_offset }}</td><td>{{ p.size_bytes }}</td><td><code>{{ p.filesystem_details }}</code></td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="identification-empty-state"><i class="fa fa-table-cells-large"></i>
+      <span>Aucune partition détectée pour cette image.</span>
+    </div>
+  {% endif %}
+  {% for note in result.get('notes', []) %}<div class="alert alert-warning py-2 mt-2 mb-0">{{ note }}</div>{% endfor %}
+</section>
+
+<section class="panel mt-3 identification-profiles-panel">
+  <div class="panel-title">
+    <div><p class="eyebrow">COMPTES ET PROFILS</p><h3>Profils observés</h3></div>
+    <span class="badge-soft">{{ users|length }}</span>
+  </div>
+  {% if users %}
+    <div class="identification-profile-grid">{% for user in users %}
+      <article class="identification-profile-card">
+        <span><i class="fa fa-user"></i></span>
+        <div><b>{{ user.username }}</b><small>{{ user.profile_path or ('RID ' ~ user.rid if user.rid else 'Chemin de profil observé') }}</small></div>
+        <em>{{ user.account_type or 'Compte non vérifié' }}</em>
+      </article>
+    {% endfor %}</div>
+  {% else %}
+    <div class="identification-empty-state"><i class="fa fa-user-slash"></i>
+      <span>Aucun profil extrait. Le décodage des ruches Registry n’est pas activé.</span>
+    </div>
+  {% endif %}
+</section>
+
+<section class="panel mt-3 identification-evidence-panel">
+  <div class="panel-title">
+    <div><p class="eyebrow">PREUVE SOURCE</p><h3>Image associée</h3></div>
+    <i class="fa fa-file-shield identification-panel-icon"></i>
+  </div>
+  <div class="table-responsive"><table class="table forensic-table">
+    <thead><tr><th>Identifiant</th><th>Image</th><th>Type</th><th>SHA-256</th><th>Statut</th></tr></thead>
+    <tbody>{% for e in evidence %}<tr>
+      <td>{{ e.evidence_id }}</td><td>{{ e.evidence_name }}</td><td>{{ e.file_format }}</td>
+      <td><code>{{ e.sha256 or result.get('sha256') or (image_source.sha256 if image_source else '') or 'En attente' }}</code></td><td>{{ e.acquisition_status }}</td>
+    </tr>{% else %}
+    {% if image_source %}<tr>
+      <td>Non attribué</td><td>{{ image_source.original_filename }}</td><td>{{ image_source.image_format }}</td>
+      <td><code>{{ image_source.sha256 or result.get('sha256') or 'En attente' }}</code></td><td>Image importée</td>
+    </tr>{% else %}<tr><td colspan="5" class="text-center muted">Aucun élément de preuve associé.</td></tr>{% endif %}
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

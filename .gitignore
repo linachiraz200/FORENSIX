@@ -1,0 +1,32 @@
+﻿# Python
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Database
+*.sqlite3
+*.db
+
+# Forensic evidence and uploads
+uploads/*
+!uploads/.gitkeep
+
+# Generated reports and exports
+reports/*
+!reports/.gitkeep
+exports/*
+!exports/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log

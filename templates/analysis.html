@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Analyse{% endblock %}
+{% block content %}
+<header class="page-header analysis-page-header">
+  <div class="analysis-title-lockup">
+    <span class="analysis-title-icon"><i class="fa fa-microchip"></i></span>
+    <div><p class="eyebrow">ÉTAPE 5 · ANALYSE DES DONNÉES EXTRAITES</p><h1>Analyse forensique</h1>
+      <p class="muted mb-0">Les graphiques portent uniquement sur les artefacts indexés par le pipeline de l'image active.</p></div>
+  </div>
+  <a class="btn btn-outline-light" href="{{ url_for('export', kind='artefacts') }}">Exporter CSV</a>
+</header>
+<div class="analysis-summary-bar">
+  <article><span class="analysis-summary-icon"><i class="fa fa-folder-tree"></i></span><div><small>Artefacts extraits</small><b>{{ artifact_total }}</b></div></article>
+  <article><span class="analysis-summary-icon"><i class="fa fa-toolbox"></i></span><div><small>Outils disponibles</small><b>{{ tools.values()|select|list|length }} / {{ tools|length }}</b></div></article>
+  <article><span class="analysis-summary-icon"><i class="fa fa-circle-info"></i></span><div><small>État du pipeline</small><b>{{ job.status|french_status if job else 'Non exécuté' }}</b></div></article>
+</div>
+
+<section class="analytics-metrics mt-3">
+  {% for title,value,detail,icon in [
+    ('Bases navigateur',activity.browser_databases,'Présence de fichiers uniquement','fa-globe'),
+    ('Téléchargements',activity.downloads,'Parser de contenu absent','fa-download'),
+    ('Prefetch',activity.prefetch_files,'Présence uniquement; exécution non confirmée','fa-bolt'),
+    ('Ruches registre',activity.registry_hives,'Valeurs de registre non décodées','fa-database'),
+    ('Métadonnées non allouées',activity.unallocated_metadata,'Ne confirme pas une récupération','fa-trash-can'),
+    ('Chemins persistence',activity.persistence_paths,'Présence uniquement; activation inconnue','fa-power-off'),
+    ('Profils observés',activity.profiles_observed,'Répertoires seulement; comptes non confirmés','fa-user'),
+    ('Classification suspect / légitime',activity.suspicious_classification,'Aucune classification automatique','fa-scale-balanced')
+  ] %}
+  <article class="analytics-metric"><span class="analytics-metric-icon"><i class="fa {{ icon }}"></i></span>
+    <div><small>{{ title }}</small><b>{{ value }}</b><em>{{ detail }}</em></div></article>
+  {% endfor %}
+</section>
+
+<div class="analysis-chart-grid">
+  <section class="panel analytics-chart-panel">
+    <div class="panel-title"><div><h3>Artefacts par catégorie</h3><small class="muted">Cliquez une catégorie pour filtrer les cartes.</small></div></div>
+    {% if distribution %}<div class="analytics-chart-wrap"><canvas id="artifactChart"></canvas>
+      {% set max_category_count = distribution|map(attribute='count')|max %}
+      <div class="analysis-chart-fallback d-none" id="artifactChartFallback">
+        {% for item in distribution %}<div class="analysis-chart-fallback-row">
+          <span>{{ item["category"]|french_artifact_category }}</span>
+          <div><i style="width:{{ ((item['count'] / max_category_count) * 100)|round(1) }}%"></i></div>
+          <b>{{ item["count"] }}</b>
+        </div>{% endfor %}
+      </div>
+    </div>
+    {% else %}<div class="empty-analysis"><i class="fa fa-chart-pie"></i><p>Aucun artefact n'a été extrait de cette image. La présence d'un outil ne remplace pas un résultat réussi.</p></div>{% endif %}
+  </section>
+  <section class="panel analytics-chart-panel">
+    <div class="panel-title"><div><h3>Types de fichiers</h3><small class="muted">Basé sur les métadonnées indexées.</small></div></div>
+    {% if file_types %}<div class="analytics-chart-wrap"><canvas id="fileTypeChart"></canvas>
+      {% set max_file_type_count = file_types|map(attribute='count')|max %}
+      <div class="analysis-chart-fallback d-none" id="fileTypeChartFallback">
+        {% for item in file_types %}<div class="analysis-chart-fallback-row">
+          <span>{{ item["file_type"] or 'Inconnu' }}</span>
+          <div><i style="width:{{ ((item['count'] / max_file_type_count) * 100)|round(1) }}%"></i></div>
+          <b>{{ item["count"] }}</b>
+        </div>{% endfor %}
+      </div>
+    </div>
+    {% else %}<div class="empty-analysis"><i class="fa fa-file-lines"></i><p>Aucun type de fichier extrait.</p></div>{% endif %}
+  </section>
+</div>
+
+{% if whitelist_total %}
+<section class="panel mt-3"><div class="panel-title"><h3>Hashes de la liste blanche importée</h3><span class="badge-soft">{{ whitelist_total }}</span></div>
+  <p class="muted mb-0">Les empreintes et leurs sources sont conservées. Elles ne sont pas comparées aux fichiers de l'image tant que les hashes individuels de ces fichiers ne sont pas calculés.</p>
+</section>{% endif %}
+
+<section class="panel analysis-artifact-panel"><div class="panel-title"><div><h3>Artefacts extraits</h3>
+  <small class="muted">Affichage limité aux {{ artefacts|length }} entrées les plus récentes sur {{ artifact_total }}.</small></div>
+  <input id="artifactSearch" class="form-control search-field" placeholder="Filtrer par nom, chemin, catégorie...">
+</div>
+<div id="artifactFilterState" class="filter-state analysis-filter-state d-none"><span></span><button type="button" class="btn btn-sm btn-outline-light" id="clearArtifactFilter">Effacer filtre</button></div>
+{% if artefacts %}<div class="artefact-grid analysis-artifact-grid" id="artefactGrid">
+  {% for a in artefacts %}<a class="artefact-card analysis-artifact-card artifact-search-card"
+    data-category="{{ a.category or 'Unclassified' }}" data-file-type="{{ a.file_type or 'Unknown' }}"
+    data-search="{{ a.name }} {{ a.original_path }} {{ a.category }} {{ a.file_type }} {{ a.evidence_status }}"
+    href="{{ url_for('artefact_detail', artefact_id=a.id) }}">
+    <div class="artefact-icon"><i class="fa {{ 'fa-database' if 'Registry' in (a.category or '') else 'fa-bolt' if 'Prefetch' in (a.category or '') else 'fa-globe' if 'Browser' in (a.category or '') else 'fa-file-lines' }}"></i></div>
+    <div><small>{{ a.artefact_id }}</small><h4>{{ a.name }}</h4><p>{{ a.original_path }}</p><b>{{ a.category|french_artifact_category }} · {{ a.evidence_status|french_recorded_value }}</b></div>
+  </a>{% endfor %}
+</div>
+{% else %}<div class="empty-analysis analysis-empty-state"><i class="fa fa-box-open"></i><p>Aucun artefact n'a été extrait de cette image. Les enregistrements issus du rapport de référence ne sont pas comptés comme résultats du pipeline.</p><a class="btn btn-forensic" href="{{ url_for('new_investigation') }}">Importer une image</a></div>{% endif %}
+</section>
+
+{% if job and job.status == 'completed_with_warnings' %}
+<section class="panel analysis-warning-panel"><div class="panel-title"><h3><i class="fa fa-triangle-exclamation"></i>Limites du pipeline</h3></div>
+  <p class="text-warning">{{ job.message }}</p><p class="muted">Aucun téléchargement, contenu de registre, exécution ou intention n'est inféré depuis la seule présence d'un fichier.</p>
+</section>{% endif %}
+{% if filesystem_message %}
+<section class="panel analysis-warning-panel {{ 'analysis-success-panel' if filesystem_available else '' }}"><div class="panel-title"><h3><i class="fa fa-microchip"></i>Résultat de l'indexation des fichiers</h3></div>
+  <p class="analysis-engine-message">{{ filesystem_message }}</p>
+  {% if not filesystem_available %}
+  <p class="muted mb-0">Les artefacts internes ne peuvent pas être affichés tant que le moteur d'analyse ne démarre pas. Si Windows bloque une DLL par sa stratégie de contrôle d'application, demandez à l'administrateur de vérifier cette règle, puis relancez l'importation.</p>
+  {% endif %}
+</section>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+window.forensixArtifactCategories = {{ distribution|map(attribute='category')|list|tojson }};
+window.forensixArtifactCounts = {{ distribution|map(attribute='count')|list|tojson }};
+window.forensixFileTypes = {{ file_types|map(attribute='file_type')|list|tojson }};
+window.forensixFileTypeCounts = {{ file_types|map(attribute='count')|list|tojson }};
+</script>
+{% endblock %}

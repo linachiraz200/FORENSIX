@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Analyse automatique{% endblock %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">PIPELINE FORENSIC</p><h1>Analyse automatique</h1><p class="muted mb-0">Investigation <b>{{ job.investigation_id }}</b> · tâche <code>{{ job.id[:12] }}</code></p></div><a class="btn btn-outline-light" href="{{ url_for('dashboard') }}">Tableau de bord</a></header>
+<section class="job-status-panel panel" id="jobStatus" data-status-url="{{ url_for('analysis_job_status', job_id=job.id) }}" data-case-url="{{ url_for('analysis') }}">
+  <div class="job-ring"><div><strong id="jobPercent">{{ job.progress }}%</strong><small>TRAITEMENT</small></div></div>
+  <div class="job-copy"><div class="job-label"><span id="jobState" class="integrity-badge badge-pending">{{ job.status|french_status }}</span><span id="jobStage">{{ job.stage|french_stage }}</span></div><h2 id="jobMessage">{{ job.message }}</h2><p id="jobError" class="text-danger d-none"></p><div class="progress job-progress"><div class="progress-bar" id="jobProgressBar" role="progressbar" style="width:{{ job.progress }}%"></div></div><small class="muted">Ne fermez pas le navigateur si vous souhaitez suivre le traitement. Le processus continue côté serveur.</small></div>
+</section>
+<section class="panel mt-3"><div class="panel-title"><h3>Étapes du traitement</h3><span id="jobUpdateTime" class="muted small">Actualisation automatique</span></div><div class="job-step-list">
+  {% for stage, label, icon in [('identify','Identification du format','fa-file-shield'),('integrity','Calcul SHA-256','fa-fingerprint'),('partitions','Analyse des partitions','fa-table-cells-large'),('filesystem','Indexation des fichiers','fa-folder-tree'),('complete','Enregistrement des résultats','fa-circle-check')] %}
+  <div class="job-stage-item" data-job-stage="{{ stage }}"><i class="fa {{ icon }}"></i><span>{{ label }}</span><em>En attente</em></div>
+  {% endfor %}
+</div></section>
+<section class="panel mt-3" id="toolLimitPanel"><div class="panel-title"><h3>Limitations détectées</h3></div><div id="jobTools" class="tool-status-grid"><span class="muted">Détection des outils en cours…</span></div><div id="jobWarnings"></div></section>
+{% endblock %}
+{% block scripts %}<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const root = document.getElementById("jobStatus");
+  let stopped = false;
+  const stageOrder = ["identify", "integrity", "partitions", "filesystem", "complete"];
+  async function refreshJob() {
+    if (stopped) return;
+    try {
+      const response = await fetch(root.dataset.statusUrl, {cache: "no-store"});
+      if (!response.ok) throw new Error(`Impossible d'actualiser l'état de la tâche (${response.status}).`);
+      const job = await response.json();
+      document.getElementById("jobPercent").textContent = `${job.progress}%`;
+      document.getElementById("jobProgressBar").style.width = `${job.progress}%`;
+      const stageLabels = {
+        queued: "En attente", identify: "Identification", integrity: "Calcul de l’intégrité",
+        prepare_ewf: "Préparation E01 temporaire", partitions: "Analyse des partitions",
+        filesystem: "Indexation du système de fichiers", complete: "Terminé", error: "Erreur"
+      };
+      document.getElementById("jobStage").textContent = stageLabels[job.stage] || job.stage;
+      document.getElementById("jobMessage").textContent = job.message || "";
+      const state = document.getElementById("jobState");
+      const statusLabels = {
+        queued: "En attente", running: "En cours", completed: "Terminé",
+        completed_with_warnings: "Terminé avec des limitations", failed: "Échec"
+      };
+      state.textContent = statusLabels[job.status] || job.status;
+      state.className = `integrity-badge ${job.status === "failed" ? "badge-mismatch" : job.status.startsWith("completed") ? "badge-match" : "badge-pending"}`;
+      const error = document.getElementById("jobError");
+      if (job.error) { error.textContent = job.error; error.classList.remove("d-none"); }
+      const currentIndex = stageOrder.indexOf(job.stage);
+      document.querySelectorAll(".job-stage-item").forEach((item, index) => {
+        const label = item.querySelector("em");
+        item.classList.toggle("completed", index < currentIndex || job.status.startsWith("completed"));
+        item.classList.toggle("active", index === currentIndex && !job.status.startsWith("completed"));
+        label.textContent = item.classList.contains("completed") ? "Terminé" : item.classList.contains("active") ? "En cours" : "En attente";
+      });
+      renderTools(job.tools || {});
+      const warnings = job.warnings || job.result?.notes || [];
+      if (job.result?.filesystem_analysis?.message && !job.result.filesystem_analysis.available) {
+        warnings.push(job.result.filesystem_analysis.message);
+      }
+      document.getElementById("jobWarnings").innerHTML = warnings.length
+        ? warnings.map(item => `<div class="alert alert-warning py-2 mt-2">${escapeHtml(item)}</div>`).join("")
+        : "";
+      if (job.status === "failed" || job.status.startsWith("completed")) {
+        stopped = true;
+        if (job.status.startsWith("completed")) {
+          document.getElementById("jobMessage").textContent += " — redirection vers le dossier…";
+          setTimeout(() => { window.location.href = root.dataset.caseUrl; }, 1800);
+        }
+        return;
+      }
+    } catch (error) {
+      document.getElementById("jobError").textContent = error.message;
+      document.getElementById("jobError").classList.remove("d-none");
+    }
+    setTimeout(refreshJob, 1200);
+  }
+  function renderTools(tools) {
+    const root = document.getElementById("jobTools");
+    root.replaceChildren();
+    Object.entries(tools).forEach(([name, available]) => {
+      const row = document.createElement("span");
+      row.className = `tool-status ${available ? "tool-ok" : "tool-missing"}`;
+      const hasPythonAlternative = name.startsWith("Exécutable Sleuth Kit") &&
+        Boolean(jobToolAvailable(tools, "Bibliothèque Python — pytsk3"));
+      const isOptional = name.startsWith("Outil externe facultatif");
+      const registryLibrary = name.includes("python-registry");
+      const status = available
+        ? registryLibrary ? "Disponible · analyse non intégrée" : "Disponible"
+        : hasPythonAlternative ? "Alternative Python disponible"
+        : isOptional ? "Facultatif · non requis" : "Non détecté";
+      row.textContent = `${name}: ${status}`;
+      root.appendChild(row);
+    });
+  }
+  function jobToolAvailable(tools, name) {
+    return Boolean(tools[name] || tools.pytsk3);
+  }
+  function escapeHtml(value) {
+    const element = document.createElement("span");
+    element.textContent = value;
+    return element.innerHTML;
+  }
+  refreshJob();
+});
+</script>{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Tableau de bord{% endblock %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">LABORATOIRE NUMÉRIQUE</p><h1>Tableau de bord</h1><p class="muted mb-0">Vue des données réellement importées et traitées par FORENSIX.</p></div><a class="btn btn-forensic btn-lg" href="{{ url_for('new_investigation') }}"><i class="fa fa-plus me-2"></i>Nouvelle investigation</a></header>
+<div class="investigation-flow">{% for name in ['INCIDENT','IDENTIFICATION','PRÉSERVATION','ACQUISITION','ANALYSE','INTERPRÉTATION','RAPPORT'] %}<div class="flow-step {% if loop.index<=2 and current_job and current_job.status.startswith('completed') %}active{% endif %}"><span>{{ loop.index }}</span><small>{{ name }}</small></div>{% if not loop.last %}<i class="fa fa-arrow-right"></i>{% endif %}{% endfor %}</div>
+{% if current_job and current_job.status in ['queued','running'] %}
+<a class="active-job-banner" href="{{ url_for('analysis_job_page', job_id=current_job.id) }}"><i class="fa fa-spinner fa-spin"></i><span><b>Analyse en cours · {{ current_job.progress }}%</b><small>{{ current_job.message }}</small></span><i class="fa fa-arrow-right"></i></a>
+{% elif current_job and current_job.status == 'completed_with_warnings' %}
+<a class="active-job-banner warning-job" href="{{ url_for('analysis_job_page', job_id=current_job.id) }}"><i class="fa fa-triangle-exclamation"></i><span><b>Analyse terminée avec limitations</b><small>{{ current_job.message }}</small></span><i class="fa fa-arrow-right"></i></a>
+{% endif %}
+<div class="stat-grid">
+<a class="stat-card" href="{{ url_for('incident') }}"><i class="fa fa-folder-open cyan"></i><div><span>Investigations</span><strong>{{ stats.investigations }}</strong></div></a>
+<a class="stat-card" href="{{ url_for('identification') }}"><i class="fa fa-hard-drive cyan"></i><div><span>Pièces à conviction</span><strong>{{ stats.evidence }}</strong></div></a>
+<a class="stat-card" href="{{ url_for('analysis') }}"><i class="fa fa-microchip green"></i><div><span>Artefacts indexés</span><strong>{{ stats.artefacts }}</strong></div></a>
+<a class="stat-card" href="{{ url_for('interpretation') }}"><i class="fa fa-timeline green"></i><div><span>Événements temporels</span><strong>{{ stats.events }}</strong></div></a>
+</div>
+<div class="row g-3 mt-2">
+  <div class="col-xl-8"><section class="panel"><div class="panel-title"><h3>Progression de l'enquête</h3><span class="badge-soft">{{ investigation_id or 'Aucun cas sélectionné' }}</span></div>
+    <div class="case-process">
+      {% for endpoint,label,icon in [('incident','Incident','fa-triangle-exclamation'),('identification','Identification','fa-magnifying-glass'),('preservation','Préservation','fa-shield-halved'),('acquisition','Acquisition','fa-hard-drive'),('analysis','Analyse','fa-microchip'),('interpretation','Interprétation','fa-timeline'),('report','Rapport','fa-file-pdf')] %}
+      <a href="{{ url_for(endpoint) }}" class="case-process-step"><i class="fa {{ icon }}"></i><b>{{ label }}</b><span>{{ loop.index|string }}</span></a>{% if not loop.last %}<i class="fa fa-chevron-right process-arrow"></i>{% endif %}
+      {% endfor %}
+    </div>
+  </section></div>
+  <div class="col-xl-4"><section class="panel"><div class="panel-title"><h3>Intégrité de l'image</h3></div><div class="integrity-ring">{{ integrity.comparison_status if integrity else 'NOT VERIFIED' }}</div><p class="muted">Le SHA-256 calculé de l'image importée ne vaut pas comparaison à une référence externe absente.</p></section></div>
+</div>
+<div class="row g-3 mt-2">
+  <div class="col-xl-7"><section class="panel"><div class="panel-title"><h3>Dossiers d'investigation</h3><a href="{{ url_for('new_investigation') }}" class="btn btn-sm btn-outline-light">Importer une nouvelle image</a></div>
+    <div class="case-list">{% for case in cases %}
+      <a class="case-list-item {{ 'selected' if case.id == investigation_id else '' }}" href="{{ url_for('select_investigation', investigation_id=case.id) }}">
+        <span class="case-type-icon"><i class="fa fa-folder-open"></i></span><span class="case-name"><b>{{ case.id }}</b><small>{{ case.title }} · {{ case.created_at }}</small></span>
+        <span class="case-progress"><span class="integrity-badge {{ 'badge-match' if case.status in ['processed','completed'] else 'badge-pending' if case.status == 'processing' else 'badge-mismatch' }}">{{ case.status }}</span>{% if case.progress is not none %}<small>{{ case.progress }}%</small>{% endif %}</span><i class="fa fa-chevron-right case-chevron"></i>
+      </a>
+    {% else %}<p class="muted">Aucun dossier. Importez une image pour démarrer.</p>{% endfor %}</div>
+  </section></div>
+  <div class="col-xl-5"><section class="panel"><div class="panel-title"><h3>Outils de traitement disponibles</h3><a class="muted small" href="{{ url_for('new_investigation') }}">Détails</a></div>
+    {% for name,available in tools.items() %}
+      {% set python_fallback = name.startswith('Exécutable Sleuth Kit') and tools.get('Bibliothèque Python — pytsk3') %}
+      {% set optional_tool = name.startswith('Outil externe facultatif') %}
+      {% set registry_library = 'python-registry' in name %}
+      <div class="tool-row"><span>{{ name }}</span><b class="{{ 'tool-ok' if available or python_fallback or optional_tool else 'tool-missing' }}">
+        {% if available and registry_library %}Disponible · analyse non intégrée
+        {% elif available %}Disponible
+        {% elif python_fallback %}Alternative Python disponible
+        {% elif optional_tool %}Facultatif · non requis
+        {% else %}Non détecté{% endif %}
+      </b></div>
+    {% endfor %}
+    <p class="muted small mt-3 mb-0">Les outils externes sont facultatifs lorsque la voie Python prend en charge la fonction équivalente.</p>
+  </section></div>
+</div>
+<div class="row g-3 mt-2"><div class="col-12"><section class="panel"><div class="panel-title"><h3>Activité récente</h3></div>{% for r in recent %}<div class="activity"><span></span><div><b>{{ r.action }}</b><small>{{ r.details or '' }} · {{ r.created_at }}</small></div></div>{% else %}<p class="muted">Aucune activité enregistrée.</p>{% endfor %}</section></div></div>
+{% endblock %}

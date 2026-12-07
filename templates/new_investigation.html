@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Lancer une investigation{% endblock %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">NOUVELLE INVESTIGATION</p><h1>Importer une image forensic</h1><p class="muted mb-0">Une image suffit pour lancer le pipeline automatique — aucune saisie du dossier n'est requise.</p></div></header>
+<div class="new-case-layout">
+  <section class="panel image-upload-panel">
+    <div class="panel-title"><h3><i class="fa fa-hard-drive cyan me-2"></i>Image source</h3><span class="badge-soft">E01 / RAW</span></div>
+    <form method="post" enctype="multipart/form-data" id="newImageForm">
+      <label class="image-dropzone" for="forensicImage"><i class="fa fa-cloud-arrow-up"></i><b>Choisir une image disque existante</b><span>E01 · RAW · DD · IMG — l'image est importée en lecture seule</span><strong id="newImageName">Sélectionner un fichier…</strong></label>
+      <input class="form-control visually-hidden" id="forensicImage" type="file" name="image" accept=".e01,.raw,.dd,.img" required>
+      <div id="imageFileDetails" class="image-file-details d-none"></div>
+      <div class="image-upload-warning"><i class="fa fa-shield-halved"></i><span>FORENSIX importe une image déjà acquise. Cette action ne réalise pas d'acquisition physique. Le SHA-256 est calculé sur le fichier conteneur téléversé; l'absence de hash de référence n'est pas considérée comme validation.</span></div>
+      <button class="btn btn-forensic btn-lg w-100 mt-3" type="submit"><i class="fa fa-play me-2"></i>Lancer l'investigation automatique</button>
+    </form>
+  </section>
+  <aside class="pipeline-overview">
+    <section class="panel"><div class="panel-title"><h3>Pipeline automatisé</h3></div>
+      <div class="pipeline-step"><span>01</span><i class="fa fa-fingerprint"></i><div><b>Préservation</b><small>Hash du fichier et stockage en lecture seule</small></div></div>
+      <div class="pipeline-step"><span>02</span><i class="fa fa-table-cells-large"></i><div><b>Identification</b><small>Format, table de partitions et systèmes de fichiers lisibles</small></div></div>
+      <div class="pipeline-step"><span>03</span><i class="fa fa-magnifying-glass"></i><div><b>Analyse</b><small>Indexation des métadonnées si pytsk3 est disponible</small></div></div>
+      <div class="pipeline-step"><span>04</span><i class="fa fa-timeline"></i><div><b>Interprétation</b><small>Chronologie issue des horodatages extraits, sans inférer de causalité</small></div></div>
+      <div class="pipeline-step"><span>05</span><i class="fa fa-file-pdf"></i><div><b>Rapport</b><small>PDF créé à partir des données et limites réellement enregistrées</small></div></div>
+    </section>
+    <section class="panel tool-panel"><div class="panel-title"><h3>Outils détectés</h3></div>
+      {% for name, available in tools.items() %}
+        {% set python_fallback = name.startswith('Exécutable Sleuth Kit') and tools.get('Bibliothèque Python — pytsk3') %}
+        {% set optional_tool = name.startswith('Outil externe facultatif') %}
+        {% set registry_library = 'python-registry' in name %}
+        <div class="tool-row"><span>{{ name }}</span>
+          <b class="{{ 'tool-ok' if available or python_fallback or optional_tool else 'tool-missing' }}">
+            {% if available and registry_library %}Bibliothèque disponible · analyse non intégrée
+            {% elif available %}Disponible
+            {% elif python_fallback %}Alternative Python disponible
+            {% elif optional_tool %}Facultatif · non requis
+            {% else %}Non détecté{% endif %}
+          </b>
+        </div>
+      {% endfor %}
+      <p class="muted small mt-3 mb-0">pytsk3 assure l'indexation des systèmes de fichiers et le lecteur interne reconnaît les tables MBR/GPT courantes. Les exécutables Sleuth Kit restent facultatifs. pyewf lit les images E01; le contenu des ruches Registry n'est pas encore décodé par le pipeline.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("forensicImage")?.addEventListener("change", function () {
+  const file = this.files?.[0];
+  if (!file) return;
+  document.getElementById("newImageName").textContent = file.name;
+  const details = document.getElementById("imageFileDetails");
+  const suffix = file.name.split(".").pop().toUpperCase();
+  details.classList.remove("d-none");
+  details.innerHTML = `<span><b>Nom :</b> ${escapeHtml(file.name)}</span><span><b>Taille :</b> ${formatFileSize(file.size)}</span><span><b>Format par extension :</b> ${escapeHtml(suffix)}</span>`;
+});
+document.getElementById("newImageForm")?.addEventListener("submit", function () {
+  const button = this.querySelector("button[type=submit]");
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Téléversement en cours…';
+});
+function escapeHtml(value) {
+  const element = document.createElement("span");
+  element.textContent = value;
+  return element.innerHTML;
+}
+</script>
+{% endblock %}

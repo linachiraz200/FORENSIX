@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}FORENSIX - Aperçu PDF{% endblock %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">RAPPORT GÉNÉRÉ</p><h1>Aperçu du rapport</h1><p class="muted mb-0">{{ generated.filename }} · {{ generated.created_at }}</p></div><div class="header-actions"><a class="btn btn-outline-light" href="{{ url_for('report') }}">Retour au rapport</a><a class="btn btn-forensic" href="{{ url_for('report_file',report_id=generated.id,download=1) }}"><i class="fa fa-download"></i> Télécharger PDF</a></div></header>
+<section class="pdf-preview-panel"><iframe title="Aperçu du rapport PDF" src="{{ url_for('report_file',report_id=generated.id) }}"></iframe></section>
+{% endblock %}
